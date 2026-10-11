@@ -1,0 +1,4 @@
+node_modules/
+Data_2012_to_2022.csv
+.env
+dist/
