@@ -25,14 +25,23 @@ const CSVSchema = z.object({
     .min(0, { message: "INVALID" })
     .max(360, { message: "INVALID" })
     .nullable(),
-  wind_speed: z.coerce
-    .number()
-    .min(0, { message: "INVALID" })
-    .max(400, { message: "INVALID" })
-    .nullable()
+  wind_speed: z.preprocess(
+    (value) => {
+      if (value === null || value === "") return value;
+      const speedInMetersPerSecond = Number(value);
+      return Number.isFinite(speedInMetersPerSecond)
+        ? speedInMetersPerSecond * 3.6
+        : value;
+    },
+    z.coerce
+      .number()
+      .min(0, { message: "INVALID" })
+      .max(400, { message: "INVALID" })
+      .nullable()
+  )
 });
 
-type Schema = z.infer<typeof CSVSchema>;
+export type Schema = z.infer<typeof CSVSchema>;
 
 const BATCH_SIZE = 1000;
 
@@ -148,7 +157,7 @@ async function runImport(filePath: string) {
               issue.path.includes("wind_speed")
             )
               ? null
-              : Number(row.wind_speed)
+              : Number(row.wind_speed) * 3.6
           };
           batchBuffer.push(repairedRow);
         }

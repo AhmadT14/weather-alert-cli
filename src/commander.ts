@@ -1,5 +1,6 @@
 import { Command } from "commander";
 import { runImport } from "./parsingData.js";
+import { detectCommand } from "./detectCommand.js";
 
 const program = new Command();
 
@@ -23,6 +24,7 @@ program
     if (!from || !to) {
       throw new Error("Both --from and --to dates are required.");
     }
+    detectCommand(from, to);
   });
 
 program.parseAsync().catch(console.error);

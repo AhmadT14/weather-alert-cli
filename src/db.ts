@@ -14,6 +14,7 @@ export async function connectToDatabase(): Promise<Db> {
   db = client.db(DB_NAME);
 
   await db.collection("data").createIndex({ record_time: 1 }, { unique: true });
+  await db.createCollection("alerts");
 
   console.log("Successfully connected to MongoDB.");
   return db;
