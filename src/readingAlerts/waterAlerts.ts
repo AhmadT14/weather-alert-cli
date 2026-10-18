@@ -1,6 +1,6 @@
-import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { connectToDatabase } from "../db.js";
+import { loadAlertsConfig } from "../config/loadAlertsConfig.js";
 import { Schema } from "../parsingData.js";
 
 const AlertConfigSchema = z.object({
@@ -41,17 +41,13 @@ export async function detectWaterAlerts(
   row: Schema,
   activeWaterAlert: ActiveWaterAlert | null = null
 ) {
-  const configText = await readFile(
-    new URL("../config/alerts.json", import.meta.url),
-    "utf8"
-  );
-  const config = AlertConfigSchema.parse(JSON.parse(configText));
+  const config = await loadAlertsConfig(AlertConfigSchema);
 
-  if (row.water_temp && !activeWaterAlert) {
+  if (row.water_temp !== null && !activeWaterAlert) {
     if (row.water_temp < config.WATER_COLD.maxExclusive) {
       return (activeWaterAlert = {
         code: "WATER_COLD",
-        severity: "advisory",
+        severity: config.WATER_COLD.severity,
         startTime: row.record_time,
         endTime: row.record_time,
         readingsCount: 1,
@@ -65,7 +61,7 @@ export async function detectWaterAlerts(
     } else if (config.WATER_HOT.minExclusive < row.water_temp)
       return (activeWaterAlert = {
         code: "WATER_HOT",
-        severity: "advisory",
+        severity: config.WATER_HOT.severity,
         startTime: row.record_time,
         endTime: row.record_time,
         readingsCount: 1,
@@ -76,7 +72,7 @@ export async function detectWaterAlerts(
         },
         message: ""
       });
-  } else if (row.water_temp && activeWaterAlert) {
+  } else if (row.water_temp !== null && activeWaterAlert) {
     if (
       row.water_temp < config.WATER_COLD.maxExclusive ||
       config.WATER_HOT.minExclusive < row.water_temp
@@ -111,4 +107,5 @@ export async function detectWaterAlerts(
       .insertOne(ActiveWaterAlertSchema.parse(activeWaterAlert));
     return detectWaterAlerts(row, null);
   }
+  return activeWaterAlert;
 }

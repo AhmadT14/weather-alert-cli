@@ -1,6 +1,6 @@
-import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import type { Schema } from "../parsingData.js";
+import { loadAlertsConfig } from "../config/loadAlertsConfig.js";
 
 const AlertConfigSchema = z.object({
   STORM_APPROACHING: z.object({
@@ -41,11 +41,7 @@ export async function detectAlert(
     return null;
   }
 
-  const configText = await readFile(
-    new URL("../config/alerts.json", import.meta.url),
-    "utf8"
-  );
-  const config = AlertConfigSchema.parse(JSON.parse(configText));
+  const config = await loadAlertsConfig(AlertConfigSchema);
   const earlierRows = windowRows.slice(0, -1);
   const pressureRows = earlierRows.filter(
     (row): row is Schema & { air_pres: number } => row.air_pres !== null

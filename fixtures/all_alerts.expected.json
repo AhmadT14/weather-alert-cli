@@ -1,0 +1,21 @@
+{
+  "totalAlerts": 30,
+  "alertsByCode": {
+    "WIND_HIGH": 3,
+    "WIND_STRONG": 1,
+    "WIND_CALM": 4,
+    "TEMP_EXTREME_COLD": 2,
+    "TEMP_EXTREME_HEAT": 1,
+    "WATER_COLD": 2,
+    "WATER_HOT": 2,
+    "PRESSURE_LOW": 1,
+    "PRESSURE_HIGH": 1,
+    "TEMP_RAPID_DROP": 2,
+    "PRESSURE_RAPID_DROP": 4,
+    "WIND_DIR_SHIFT": 1,
+    "WIND_CHILL": 3,
+    "HURRICANE_CONDITIONS": 1,
+    "STORM_WARNING": 1,
+    "STORM_APPROACHING": 1
+  }
+}

@@ -1,6 +1,6 @@
 //all alerts together
-import { readFile } from "node:fs/promises";
 import { z } from "zod";
+import { loadAlertsConfig } from "./config/loadAlertsConfig.js";
 import { closeDatabaseConnection, connectToDatabase } from "./db.js";
 import { detectWindAlerts } from "./readingAlerts/windAlerts.js";
 import { detectTempAlerts } from "./readingAlerts/tempAlerts.js";
@@ -36,11 +36,7 @@ export async function detectCommand(from: string, to: string) {
   const toDateExclusive = new Date(toDate);
   toDateExclusive.setUTCDate(toDateExclusive.getUTCDate() + 1);
 
-  const configText = await readFile(
-    new URL("./config/alerts.json", import.meta.url),
-    "utf8"
-  );
-  const config = WindowDurationConfigSchema.parse(JSON.parse(configText));
+  const config = await loadAlertsConfig(WindowDurationConfigSchema);
 
   let activeWindAlert = null;
   let activeTempAlert = null;
@@ -52,12 +48,6 @@ export async function detectCommand(from: string, to: string) {
   let windWindow: Schema[] = [];
   let stormWarningWindow: Schema[] = [];
   let stormApproachgWindow: Schema[] = [];
-
-  let tempWindowStart: number | null = null;
-  let presWindowStart: number | null = null;
-  let windWindowStart: number | null = null;
-  let stormWarningStart: number | null = null;
-  let stormApproachStart: number | null = null;
 
   let rapidTempDropAlertedInWindow = false;
   let rapidPresDropAlertedInWindow = false;
@@ -110,100 +100,82 @@ export async function detectCommand(from: string, to: string) {
       }
 
       const rowTime = row.record_time.getTime();
-      if (
-        tempWindowStart === null ||
-        rowTime - tempWindowStart > tempWindowDurationMs
-      ) {
-        tempWindow = [];
-        tempWindowStart = rowTime;
-        rapidTempDropAlertedInWindow = false;
-      }
-
+      tempWindow = tempWindow.filter(
+        (reading) =>
+          rowTime - reading.record_time.getTime() <= tempWindowDurationMs
+      );
       tempWindow.push(row);
-      if (
-        presWindowStart === null ||
-        rowTime - presWindowStart > pressureWindowDurationMs
-      ) {
-        presWindow = [];
-        presWindowStart = rowTime;
-        rapidPresDropAlertedInWindow = false;
-      }
-
+      presWindow = presWindow.filter(
+        (reading) =>
+          rowTime - reading.record_time.getTime() <= pressureWindowDurationMs
+      );
       presWindow.push(row);
-
-      if (
-        windWindowStart === null ||
-        rowTime - windWindowStart > windWindowDurationMs
-      ) {
-        windWindow = [];
-        windWindowStart = rowTime;
-        windWindowShiftAlertedInWindow = false;
-      }
-
+      windWindow = windWindow.filter(
+        (reading) =>
+          rowTime - reading.record_time.getTime() <= windWindowDurationMs
+      );
       windWindow.push(row);
-
-      if (
-        stormWarningStart === null ||
-        rowTime - stormWarningStart > stormWarningWindowDurationMs
-      ) {
-        stormWarningWindow = [];
-        stormWarningStart = rowTime;
-        stormWarningAlertedInWindow = false;
-      }
-
+      stormWarningWindow = stormWarningWindow.filter(
+        (reading) =>
+          rowTime - reading.record_time.getTime() <=
+          stormWarningWindowDurationMs
+      );
       stormWarningWindow.push(row);
-
-      if (
-        stormApproachStart === null ||
-        rowTime - stormApproachStart > stormApproachWindowDurationMs
-      ) {
-        stormApproachgWindow = [];
-        stormApproachStart = rowTime;
-        stormApproachAlertedInWindow = false;
-      }
-
+      stormApproachgWindow = stormApproachgWindow.filter(
+        (reading) =>
+          rowTime - reading.record_time.getTime() <=
+          stormApproachWindowDurationMs
+      );
       stormApproachgWindow.push(row);
 
-      if (!rapidPresDropAlertedInWindow) {
-        const rapidPressureDropAlert =
-          await detectPressureRapidDrop(presWindow);
-        if (rapidPressureDropAlert) {
+      const rapidPressureDropAlert = await detectPressureRapidDrop(presWindow);
+      if (rapidPressureDropAlert) {
+        if (!rapidPresDropAlertedInWindow) {
           await db.collection("alerts").insertOne(rapidPressureDropAlert);
           rapidPresDropAlertedInWindow = true;
         }
+      } else {
+        rapidPresDropAlertedInWindow = false;
       }
 
-      if (!rapidTempDropAlertedInWindow) {
-        const rapidDropAlert = await detectTempRapidDrop(tempWindow);
-        if (rapidDropAlert) {
+      const rapidDropAlert = await detectTempRapidDrop(tempWindow);
+      if (rapidDropAlert) {
+        if (!rapidTempDropAlertedInWindow) {
           await db.collection("alerts").insertOne(rapidDropAlert);
           rapidTempDropAlertedInWindow = true;
         }
+      } else {
+        rapidTempDropAlertedInWindow = false;
       }
 
-      if (!windWindowShiftAlertedInWindow) {
-        const shiftAlert = await detectWindShift(windWindow);
-        if (shiftAlert) {
+      const shiftAlert = await detectWindShift(windWindow);
+      if (shiftAlert) {
+        if (!windWindowShiftAlertedInWindow) {
           await db.collection("alerts").insertOne(shiftAlert);
           windWindowShiftAlertedInWindow = true;
         }
+      } else {
+        windWindowShiftAlertedInWindow = false;
       }
 
-      if (!stormWarningAlertedInWindow) {
-        const stormWarningAlert = await detecStormWarning(stormWarningWindow);
-        if (row.wind_speed && stormWarningAlert && row.wind_speed > 60) {
+      const stormWarningAlert = await detecStormWarning(stormWarningWindow);
+      if (row.wind_speed && stormWarningAlert && row.wind_speed > 60) {
+        if (!stormWarningAlertedInWindow) {
           await db.collection("alerts").insertOne(stormWarningAlert);
           stormWarningAlertedInWindow = true;
         }
+      } else if (!stormWarningAlert) {
+        stormWarningAlertedInWindow = false;
       }
 
-      if (!stormApproachAlertedInWindow) {
-        const stormApproachAlert =
-          await detecStormApproach(stormApproachgWindow);
-        if (stormApproachAlert) {
+      const stormApproachAlert = await detecStormApproach(stormApproachgWindow);
+      if (stormApproachAlert) {
+        if (!stormApproachAlertedInWindow) {
           await db.collection("alerts").insertOne(stormApproachAlert);
           stormApproachAlertedInWindow = true;
         }
+      } else {
+        stormApproachAlertedInWindow = false;
       }
     }
 

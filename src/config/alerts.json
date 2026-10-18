@@ -30,7 +30,9 @@
   },
 
   "WIND_CHILL": {
-    "maxExclusive": -10,
+    "airTempMaxInclusive": 10,
+    "windSpeedMinExclusive": 4.8,
+    "airChillMaxExclusive": -10,
     "severity": "advisory"
   },
 

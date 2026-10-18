@@ -1,10 +1,12 @@
-import { readFile } from "node:fs/promises";
 import { z } from "zod";
+import { loadAlertsConfig } from "../config/loadAlertsConfig.js";
 import type { Schema } from "../parsingData.js";
 
 const AlertConfigSchema = z.object({
   WIND_CHILL: z.object({
-    maxExclusive: z.number(),
+    airTempMaxInclusive: z.number(),
+    windSpeedMinExclusive: z.number(),
+    airChillMaxExclusive: z.number(),
     severity: z.enum(["warning", "advisory", "info"])
   })
 });
@@ -17,14 +19,14 @@ export const ActiveWindChillSchema = z.object({
 });
 
 export async function formula(row: Schema) {
+  const config = await loadAlertsConfig(AlertConfigSchema);
   if (row.air_temp === null || row.wind_speed === null) return null;
-  if (row.air_temp > 10 || row.wind_speed <= 4.8) return null;
+  if (
+    row.air_temp > config.WIND_CHILL.airTempMaxInclusive ||
+    row.wind_speed <= config.WIND_CHILL.windSpeedMinExclusive
+  )
+    return null;
 
-  const configText = await readFile(
-    new URL("../config/alerts.json", import.meta.url),
-    "utf8"
-  );
-  const config = AlertConfigSchema.parse(JSON.parse(configText));
   const windSpeedPower = row.wind_speed ** 0.16;
   const windChill =
     13.12 +
@@ -32,7 +34,7 @@ export async function formula(row: Schema) {
     11.37 * windSpeedPower +
     0.3965 * row.air_temp * windSpeedPower;
 
-  if (windChill >= config.WIND_CHILL.maxExclusive) return null;
+  if (windChill >= config.WIND_CHILL.airChillMaxExclusive) return null;
 
   return ActiveWindChillSchema.parse({
     code: "WIND_CHILL",

@@ -1,6 +1,6 @@
-import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import type { Schema } from "../parsingData.js";
+import { loadAlertsConfig } from "../config/loadAlertsConfig.js";
 
 const AlertConfigSchema = z.object({
   HURRICANE_CONDITIONS: z.object({
@@ -20,11 +20,7 @@ export const ActiveHurricaneSchema = z.object({
 export async function detectAlert(row: Schema) {
   if (row.air_pres === null || row.wind_speed === null) return null;
 
-  const configText = await readFile(
-    new URL("../config/alerts.json", import.meta.url),
-    "utf8"
-  );
-  const config = AlertConfigSchema.parse(JSON.parse(configText));
+  const config = await loadAlertsConfig(AlertConfigSchema);
 
   if (
     row.air_pres < config.HURRICANE_CONDITIONS.maxExclusive &&

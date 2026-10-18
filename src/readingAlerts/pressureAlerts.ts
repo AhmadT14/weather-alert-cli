@@ -1,6 +1,6 @@
-import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { connectToDatabase } from "../db.js";
+import { loadAlertsConfig } from "../config/loadAlertsConfig.js";
 import { Schema } from "../parsingData.js";
 
 const AlertConfigSchema = z.object({
@@ -41,17 +41,13 @@ export async function detectPressureAlerts(
   row: Schema,
   activePressureAlert: ActivePressureAlert | null = null
 ) {
-  const configText = await readFile(
-    new URL("../config/alerts.json", import.meta.url),
-    "utf8"
-  );
-  const config = AlertConfigSchema.parse(JSON.parse(configText));
+  const config = await loadAlertsConfig(AlertConfigSchema);
 
-  if (row.air_pres && !activePressureAlert) {
+  if (row.air_pres !== null && !activePressureAlert) {
     if (row.air_pres < config.PRESSURE_LOW.maxExclusive) {
       return (activePressureAlert = {
         code: "PRESSURE_LOW",
-        severity: "advisory",
+        severity: config.PRESSURE_LOW.severity,
         startTime: row.record_time,
         endTime: row.record_time,
         readingsCount: 1,
@@ -65,7 +61,7 @@ export async function detectPressureAlerts(
     } else if (config.PRESSURE_HIGH.minExclusive < row.air_pres)
       return (activePressureAlert = {
         code: "PRESSURE_HIGH",
-        severity: "info",
+        severity: config.PRESSURE_HIGH.severity,
         startTime: row.record_time,
         endTime: row.record_time,
         readingsCount: 1,
@@ -76,7 +72,7 @@ export async function detectPressureAlerts(
         },
         message: ""
       });
-  } else if (row.air_pres && activePressureAlert) {
+  } else if (row.air_pres !== null && activePressureAlert) {
     if (
       row.air_pres < config.PRESSURE_LOW.maxExclusive ||
       config.PRESSURE_HIGH.minExclusive < row.air_pres

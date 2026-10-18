@@ -1,6 +1,6 @@
-import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { connectToDatabase } from "../db.js";
+import { loadAlertsConfig } from "../config/loadAlertsConfig.js";
 import { Schema } from "../parsingData.js";
 
 const AlertConfigSchema = z.object({
@@ -41,17 +41,13 @@ export async function detectTempAlerts(
   row: Schema,
   activeTempAlert: ActiveTempAlert | null = null
 ) {
-  const configText = await readFile(
-    new URL("../config/alerts.json", import.meta.url),
-    "utf8"
-  );
-  const config = AlertConfigSchema.parse(JSON.parse(configText));
+  const config = await loadAlertsConfig(AlertConfigSchema);
 
-  if (row.air_temp && !activeTempAlert) {
+  if (row.air_temp !== null && !activeTempAlert) {
     if (row.air_temp < config.TEMP_EXTREME_COLD.maxExclusive) {
       return (activeTempAlert = {
         code: "TEMP_EXTREME_COLD",
-        severity: "warning",
+        severity: config.TEMP_EXTREME_COLD.severity,
         startTime: row.record_time,
         endTime: row.record_time,
         readingsCount: 1,
@@ -65,7 +61,7 @@ export async function detectTempAlerts(
     } else if (config.TEMP_EXTREME_HEAT.minExclusive < row.air_temp)
       return (activeTempAlert = {
         code: "TEMP_EXTREME_HEAT",
-        severity: "advisory",
+        severity: config.TEMP_EXTREME_HEAT.severity,
         startTime: row.record_time,
         endTime: row.record_time,
         readingsCount: 1,
@@ -76,7 +72,7 @@ export async function detectTempAlerts(
         },
         message: ""
       });
-  } else if (row.air_temp && activeTempAlert) {
+  } else if (row.air_temp !== null && activeTempAlert) {
     if (
       row.air_temp < config.TEMP_EXTREME_COLD.maxExclusive ||
       config.TEMP_EXTREME_HEAT.minExclusive < row.air_temp

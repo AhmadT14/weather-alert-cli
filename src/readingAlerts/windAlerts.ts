@@ -1,6 +1,6 @@
-import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { connectToDatabase } from "../db.js";
+import { loadAlertsConfig } from "../config/loadAlertsConfig.js";
 import { Schema } from "../parsingData.js";
 
 const AlertConfigSchema = z.object({
@@ -46,17 +46,13 @@ export async function detectWindAlerts(
   row: Schema,
   activeWindAlert: ActiveWindAlert | null
 ) {
-  const configText = await readFile(
-    new URL("../config/alerts.json", import.meta.url),
-    "utf8"
-  );
-  const config = AlertConfigSchema.parse(JSON.parse(configText));
+  const config = await loadAlertsConfig(AlertConfigSchema);
 
-  if (row.wind_speed && !activeWindAlert) {
+  if (row.wind_speed !== null && !activeWindAlert) {
     if (row.wind_speed > config.WIND_HIGH.minExclusive) {
       return (activeWindAlert = {
         code: "WIND_HIGH",
-        severity: "warning",
+        severity: config.WIND_HIGH.severity,
         startTime: row.record_time,
         endTime: row.record_time,
         readingsCount: 1,
@@ -73,7 +69,7 @@ export async function detectWindAlerts(
     ) {
       return (activeWindAlert = {
         code: "WIND_STRONG",
-        severity: "advisory",
+        severity: config.WIND_STRONG.severity,
         startTime: row.record_time,
         endTime: row.record_time,
         readingsCount: 1,
@@ -87,7 +83,7 @@ export async function detectWindAlerts(
     } else if (config.WIND_CALM.maxExclusive > row.wind_speed) {
       return (activeWindAlert = {
         code: "WIND_CALM",
-        severity: "info",
+        severity: config.WIND_CALM.severity,
         startTime: row.record_time,
         endTime: row.record_time,
         readingsCount: 1,
@@ -99,7 +95,7 @@ export async function detectWindAlerts(
         message: ""
       });
     }
-  } else if (row.wind_speed && activeWindAlert) {
+  } else if (row.wind_speed !== null && activeWindAlert) {
     if (
       (row.wind_speed > config.WIND_HIGH.minExclusive &&
         activeWindAlert.code == "WIND_HIGH") ||
