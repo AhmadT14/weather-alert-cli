@@ -37,11 +37,36 @@ function formatDuration(startTime: Date, endTime: Date): string {
   return `${Math.floor(totalMinutes / 60)} h ${totalMinutes % 60} min`;
 }
 
+async function saveActivePressureAlert(
+  activePressureAlert: ActivePressureAlert,
+  config: z.infer<typeof AlertConfigSchema>
+) {
+  const isLowPressure = activePressureAlert.code === "PRESSURE_LOW";
+  const threshold = isLowPressure
+    ? config.PRESSURE_LOW.maxExclusive
+    : config.PRESSURE_HIGH.minExclusive;
+  activePressureAlert.message =
+    `Pressure ${isLowPressure ? "below" : "above"} ${threshold} hPa for ` +
+    `${formatDuration(activePressureAlert.startTime, activePressureAlert.endTime)}, ` +
+    `${isLowPressure ? "lowest" : "highest"} ${activePressureAlert.peak.value.toFixed(1)} hPa`;
+
+  const db = await connectToDatabase();
+  await db
+    .collection("alerts")
+    .insertOne(ActivePressureAlertSchema.parse(activePressureAlert));
+}
+
 export async function detectPressureAlerts(
   row: Schema,
-  activePressureAlert: ActivePressureAlert | null = null
+  activePressureAlert: ActivePressureAlert | null = null,
+  forceEnd = false
 ) {
   const config = await loadAlertsConfig(AlertConfigSchema);
+
+  if (activePressureAlert && forceEnd) {
+    await saveActivePressureAlert(activePressureAlert, config);
+    activePressureAlert = null;
+  }
 
   if (row.air_pres !== null && !activePressureAlert) {
     if (row.air_pres < config.PRESSURE_LOW.maxExclusive) {
@@ -93,19 +118,7 @@ export async function detectPressureAlerts(
       }
       return activePressureAlert;
     }
-    const isLowPressure = activePressureAlert.code === "PRESSURE_LOW";
-    const threshold = isLowPressure
-      ? config.PRESSURE_LOW.maxExclusive
-      : config.PRESSURE_HIGH.minExclusive;
-    const extreme = isLowPressure ? "lowest" : "highest";
-    activePressureAlert.message =
-      `Pressure ${isLowPressure ? "below" : "above"} ${threshold} hPa for ` +
-      `${formatDuration(activePressureAlert.startTime, activePressureAlert.endTime)}, ` +
-      `${extreme} ${activePressureAlert.peak.value.toFixed(1)} hPa`;
-    const db = await connectToDatabase();
-    await db
-      .collection("alerts")
-      .insertOne(ActivePressureAlertSchema.parse(activePressureAlert));
+    await saveActivePressureAlert(activePressureAlert, config);
     return detectPressureAlerts(row, null);
   }
   return activePressureAlert;

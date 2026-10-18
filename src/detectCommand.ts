@@ -19,7 +19,10 @@ const WindowDurationConfigSchema = z.object({
   TEMP_RAPID_DROP: z.object({ duration: z.number().int().positive() }),
   PRESSURE_RAPID_DROP: z.object({ duration: z.number().int().positive() }),
   WIND_DIR_SHIFT: z.object({ duration: z.number().int().positive() }),
-  STORM_WARNING: z.object({ duration: z.number().int().positive() }),
+  STORM_WARNING: z.object({
+    minExclusive: z.number(),
+    duration: z.number().int().positive()
+  }),
   STORM_APPROACHING: z.object({ duration: z.number().int().positive() })
 });
 
@@ -54,8 +57,12 @@ export async function detectCommand(from: string, to: string) {
   let windWindowShiftAlertedInWindow = false;
   let stormWarningAlertedInWindow = false;
   let stormApproachAlertedInWindow = false;
+  let windChillAlertedInEvent = false;
+  let hurricaneAlertedInEvent = false;
+  let previousReadingTime: Date | null = null;
 
   const millisecondsPerHour = 60 * 60 * 1000;
+  const maximumReadingGapMs = 2 * millisecondsPerHour;
   const tempWindowDurationMs =
     config.TEMP_RAPID_DROP.duration * millisecondsPerHour;
   const pressureWindowDurationMs =
@@ -82,24 +89,66 @@ export async function detectCommand(from: string, to: string) {
     });
 
     for await (const row of cursor) {
-      activeWindAlert = await detectWindAlerts(row, activeWindAlert);
-      activeTempAlert = await detectTempAlerts(row, activeTempAlert);
+      const rowTime = row.record_time.getTime();
+      const gapExceeded =
+        previousReadingTime !== null &&
+        rowTime - previousReadingTime.getTime() > maximumReadingGapMs;
+
+      if (gapExceeded) {
+        tempWindow = [];
+        presWindow = [];
+        windWindow = [];
+        stormWarningWindow = [];
+        stormApproachgWindow = [];
+        rapidTempDropAlertedInWindow = false;
+        rapidPresDropAlertedInWindow = false;
+        windWindowShiftAlertedInWindow = false;
+        stormWarningAlertedInWindow = false;
+        stormApproachAlertedInWindow = false;
+        windChillAlertedInEvent = false;
+        hurricaneAlertedInEvent = false;
+      }
+
+      activeWindAlert = await detectWindAlerts(
+        row,
+        activeWindAlert,
+        gapExceeded
+      );
+      activeTempAlert = await detectTempAlerts(
+        row,
+        activeTempAlert,
+        gapExceeded
+      );
       activePressureAlert = await detectPressureAlerts(
         row,
-        activePressureAlert
+        activePressureAlert,
+        gapExceeded
       );
-      activeWaterAlert = await detectWaterAlerts(row, activeWaterAlert);
+      activeWaterAlert = await detectWaterAlerts(
+        row,
+        activeWaterAlert,
+        gapExceeded
+      );
       const hurricaneAlert = await detecthurricane(row);
       if (hurricaneAlert) {
-        await db.collection("alerts").insertOne(hurricaneAlert);
+        if (!hurricaneAlertedInEvent) {
+          await db.collection("alerts").insertOne(hurricaneAlert);
+          hurricaneAlertedInEvent = true;
+        }
+      } else if (row.air_pres !== null && row.wind_speed !== null) {
+        hurricaneAlertedInEvent = false;
       }
 
       const windChillAlert = await detectWindChill(row);
       if (windChillAlert) {
-        await db.collection("alerts").insertOne(windChillAlert);
+        if (!windChillAlertedInEvent) {
+          await db.collection("alerts").insertOne(windChillAlert);
+          windChillAlertedInEvent = true;
+        }
+      } else if (row.air_temp !== null && row.wind_speed !== null) {
+        windChillAlertedInEvent = false;
       }
 
-      const rowTime = row.record_time.getTime();
       tempWindow = tempWindow.filter(
         (reading) =>
           rowTime - reading.record_time.getTime() <= tempWindowDurationMs
@@ -134,7 +183,7 @@ export async function detectCommand(from: string, to: string) {
           await db.collection("alerts").insertOne(rapidPressureDropAlert);
           rapidPresDropAlertedInWindow = true;
         }
-      } else {
+      } else if (row.air_pres !== null) {
         rapidPresDropAlertedInWindow = false;
       }
 
@@ -144,7 +193,7 @@ export async function detectCommand(from: string, to: string) {
           await db.collection("alerts").insertOne(rapidDropAlert);
           rapidTempDropAlertedInWindow = true;
         }
-      } else {
+      } else if (row.air_temp !== null) {
         rapidTempDropAlertedInWindow = false;
       }
 
@@ -154,18 +203,23 @@ export async function detectCommand(from: string, to: string) {
           await db.collection("alerts").insertOne(shiftAlert);
           windWindowShiftAlertedInWindow = true;
         }
-      } else {
+      } else if (row.wind_dir !== null) {
         windWindowShiftAlertedInWindow = false;
       }
 
       const stormWarningAlert = await detecStormWarning(stormWarningWindow);
-      if (row.wind_speed && stormWarningAlert && row.wind_speed > 60) {
-        if (!stormWarningAlertedInWindow) {
-          await db.collection("alerts").insertOne(stormWarningAlert);
-          stormWarningAlertedInWindow = true;
+      if (row.air_pres !== null && row.wind_speed !== null) {
+        if (
+          stormWarningAlert &&
+          row.wind_speed > config.STORM_WARNING.minExclusive
+        ) {
+          if (!stormWarningAlertedInWindow) {
+            await db.collection("alerts").insertOne(stormWarningAlert);
+            stormWarningAlertedInWindow = true;
+          }
+        } else {
+          stormWarningAlertedInWindow = false;
         }
-      } else if (!stormWarningAlert) {
-        stormWarningAlertedInWindow = false;
       }
 
       const stormApproachAlert = await detecStormApproach(stormApproachgWindow);
@@ -174,9 +228,11 @@ export async function detectCommand(from: string, to: string) {
           await db.collection("alerts").insertOne(stormApproachAlert);
           stormApproachAlertedInWindow = true;
         }
-      } else {
+      } else if (row.air_pres !== null && row.wind_speed !== null) {
         stormApproachAlertedInWindow = false;
       }
+
+      previousReadingTime = row.record_time;
     }
 
     const formatDuration = (startTime: Date, endTime: Date) => {

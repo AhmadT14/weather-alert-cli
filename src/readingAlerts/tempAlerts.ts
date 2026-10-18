@@ -37,11 +37,36 @@ function formatDuration(startTime: Date, endTime: Date): string {
   return `${Math.floor(totalMinutes / 60)} h ${totalMinutes % 60} min`;
 }
 
+async function saveActiveTempAlert(
+  activeTempAlert: ActiveTempAlert,
+  config: z.infer<typeof AlertConfigSchema>
+) {
+  const isCold = activeTempAlert.code === "TEMP_EXTREME_COLD";
+  const threshold = isCold
+    ? config.TEMP_EXTREME_COLD.maxExclusive
+    : config.TEMP_EXTREME_HEAT.minExclusive;
+  activeTempAlert.message =
+    `Temperature ${isCold ? "below" : "above"} ${threshold} C for ` +
+    `${formatDuration(activeTempAlert.startTime, activeTempAlert.endTime)}, ` +
+    `${isCold ? "lowest" : "highest"} ${activeTempAlert.peak.value.toFixed(1)} C`;
+
+  const db = await connectToDatabase();
+  await db
+    .collection("alerts")
+    .insertOne(ActiveTempAlertSchema.parse(activeTempAlert));
+}
+
 export async function detectTempAlerts(
   row: Schema,
-  activeTempAlert: ActiveTempAlert | null = null
+  activeTempAlert: ActiveTempAlert | null = null,
+  forceEnd = false
 ) {
   const config = await loadAlertsConfig(AlertConfigSchema);
+
+  if (activeTempAlert && forceEnd) {
+    await saveActiveTempAlert(activeTempAlert, config);
+    activeTempAlert = null;
+  }
 
   if (row.air_temp !== null && !activeTempAlert) {
     if (row.air_temp < config.TEMP_EXTREME_COLD.maxExclusive) {
@@ -93,18 +118,7 @@ export async function detectTempAlerts(
       }
       return activeTempAlert;
     }
-    const isCold = activeTempAlert.code === "TEMP_EXTREME_COLD";
-    const threshold = isCold
-      ? config.TEMP_EXTREME_COLD.maxExclusive
-      : config.TEMP_EXTREME_HEAT.minExclusive;
-    activeTempAlert.message =
-      `Temperature ${isCold ? "below" : "above"} ${threshold} C for ` +
-      `${formatDuration(activeTempAlert.startTime, activeTempAlert.endTime)}, ` +
-      `${isCold ? "lowest" : "highest"} ${activeTempAlert.peak.value.toFixed(1)} C`;
-    const db = await connectToDatabase();
-    await db
-      .collection("alerts")
-      .insertOne(ActiveTempAlertSchema.parse(activeTempAlert));
+    await saveActiveTempAlert(activeTempAlert, config);
     return detectTempAlerts(row, null);
   }
   return activeTempAlert;

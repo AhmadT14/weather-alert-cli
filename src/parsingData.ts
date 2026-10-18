@@ -3,8 +3,25 @@ import { parse } from "csv-parse";
 import { z } from "zod";
 import { connectToDatabase, closeDatabaseConnection } from "./db.js";
 
+function parseRecordTime(rawTime: string): Date {
+  const timestampWithoutTimezone = rawTime.match(
+    /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2}(?:\.\d+)?)$/
+  );
+
+  if (timestampWithoutTimezone) {
+    return new Date(
+      `${timestampWithoutTimezone[1]}T${timestampWithoutTimezone[2]}Z`
+    );
+  }
+
+  return new Date(rawTime);
+}
+
 const CSVSchema = z.object({
-  record_time: z.coerce.date(),
+  record_time: z.preprocess(
+    (value) => (typeof value === "string" ? parseRecordTime(value) : value),
+    z.coerce.date()
+  ),
   air_pres: z.coerce
     .number()
     .min(850, { message: "INVALID" })
@@ -44,8 +61,11 @@ const CSVSchema = z.object({
 export type Schema = z.infer<typeof CSVSchema>;
 
 const BATCH_SIZE = 1000;
+const memory = process.memoryUsage();
 
 async function runImport(filePath: string) {
+  console.log(`heap used before: ${memory.heapUsed}`);
+  console.log(`rss used before: ${memory.rss}`);
   const startTime = performance.now();
   let rowsRead = 0;
   let inserted = 0;
@@ -138,7 +158,7 @@ async function runImport(filePath: string) {
           });
 
           const repairedRow: Schema = {
-            record_time: new Date(rawTime),
+            record_time: parseRecordTime(rawTime),
             air_pres: issues.some((issue) => issue.path.includes("air_pres"))
               ? null
               : Number(row.air_pres),
@@ -186,6 +206,12 @@ async function runImport(filePath: string) {
     );
   } finally {
     await closeDatabaseConnection();
+    const memory_after = process.memoryUsage();
+    console.log(`heap used after: ${memory_after.heapUsed}`);
+    console.log(`rss used after: ${memory_after.rss}`);
+
+    console.log(`heap difference: ${memory_after.heapUsed - memory.heapUsed}`);
+    console.log(`rss difference: ${memory_after.rss - memory.rss}`);
   }
 }
 

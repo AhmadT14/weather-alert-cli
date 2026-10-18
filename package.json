@@ -8,7 +8,7 @@
     "prettier:write": "prettier . --write",
     "build": "npx tsc",
     "typecheck": "npx tsc --noEmit",
-    "test": "vitest",
+    "test": "npx vitest run",
     "dev": "npx tsx src/commander.ts"
   },
   "keywords": [],

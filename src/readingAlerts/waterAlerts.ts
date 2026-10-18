@@ -37,11 +37,36 @@ function formatDuration(startTime: Date, endTime: Date): string {
   return `${Math.floor(totalMinutes / 60)} h ${totalMinutes % 60} min`;
 }
 
+async function saveActiveWaterAlert(
+  activeWaterAlert: ActiveWaterAlert,
+  config: z.infer<typeof AlertConfigSchema>
+) {
+  const isColdWater = activeWaterAlert.code === "WATER_COLD";
+  const threshold = isColdWater
+    ? config.WATER_COLD.maxExclusive
+    : config.WATER_HOT.minExclusive;
+  activeWaterAlert.message =
+    `Water temperature ${isColdWater ? "below" : "above"} ${threshold} C for ` +
+    `${formatDuration(activeWaterAlert.startTime, activeWaterAlert.endTime)}, ` +
+    `${isColdWater ? "lowest" : "highest"} ${activeWaterAlert.peak.value.toFixed(1)} C`;
+
+  const db = await connectToDatabase();
+  await db
+    .collection("alerts")
+    .insertOne(ActiveWaterAlertSchema.parse(activeWaterAlert));
+}
+
 export async function detectWaterAlerts(
   row: Schema,
-  activeWaterAlert: ActiveWaterAlert | null = null
+  activeWaterAlert: ActiveWaterAlert | null = null,
+  forceEnd = false
 ) {
   const config = await loadAlertsConfig(AlertConfigSchema);
+
+  if (activeWaterAlert && forceEnd) {
+    await saveActiveWaterAlert(activeWaterAlert, config);
+    activeWaterAlert = null;
+  }
 
   if (row.water_temp !== null && !activeWaterAlert) {
     if (row.water_temp < config.WATER_COLD.maxExclusive) {
@@ -93,18 +118,7 @@ export async function detectWaterAlerts(
       }
       return activeWaterAlert;
     }
-    const isColdWater = activeWaterAlert.code === "WATER_COLD";
-    const threshold = isColdWater
-      ? config.WATER_COLD.maxExclusive
-      : config.WATER_HOT.minExclusive;
-    activeWaterAlert.message =
-      `Water temperature ${isColdWater ? "below" : "above"} ${threshold} C for ` +
-      `${formatDuration(activeWaterAlert.startTime, activeWaterAlert.endTime)}, ` +
-      `${isColdWater ? "lowest" : "highest"} ${activeWaterAlert.peak.value.toFixed(1)} C`;
-    const db = await connectToDatabase();
-    await db
-      .collection("alerts")
-      .insertOne(ActiveWaterAlertSchema.parse(activeWaterAlert));
+    await saveActiveWaterAlert(activeWaterAlert, config);
     return detectWaterAlerts(row, null);
   }
   return activeWaterAlert;

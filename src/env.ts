@@ -4,9 +4,6 @@ import { z } from "zod";
 dotenv.config();
 
 export const envSchema = z.object({
-  NODE_ENV: z
-    .enum(["development", "production", "test"])
-    .default("development"),
   MONGO_URI: z
     .string()
     .url({ message: "MONGO_URI must be a valid MongoDB connection string" })

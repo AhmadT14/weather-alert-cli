@@ -42,11 +42,37 @@ function formatDuration(startTime: Date, endTime: Date): string {
   return `${Math.floor(totalMinutes / 60)} h ${totalMinutes % 60} min`;
 }
 
+async function saveActiveWindAlert(
+  activeWindAlert: ActiveWindAlert,
+  config: z.infer<typeof AlertConfigSchema>
+) {
+  const condition =
+    activeWindAlert.code === "WIND_HIGH"
+      ? `Wind above ${config.WIND_HIGH.minExclusive} km/h`
+      : activeWindAlert.code === "WIND_STRONG"
+        ? `Wind from ${config.WIND_STRONG.minInclusive} to ${config.WIND_STRONG.maxInclusive} km/h`
+        : `Wind below ${config.WIND_CALM.maxExclusive} km/h`;
+  activeWindAlert.message =
+    `${condition} for ${formatDuration(activeWindAlert.startTime, activeWindAlert.endTime)}, ` +
+    `peak ${activeWindAlert.peak.value.toFixed(1)} km/h`;
+
+  const db = await connectToDatabase();
+  await db
+    .collection("alerts")
+    .insertOne(ActiveWindAlertSchema.parse(activeWindAlert));
+}
+
 export async function detectWindAlerts(
   row: Schema,
-  activeWindAlert: ActiveWindAlert | null
+  activeWindAlert: ActiveWindAlert | null,
+  forceEnd = false
 ) {
   const config = await loadAlertsConfig(AlertConfigSchema);
+
+  if (activeWindAlert && forceEnd) {
+    await saveActiveWindAlert(activeWindAlert, config);
+    activeWindAlert = null;
+  }
 
   if (row.wind_speed !== null && !activeWindAlert) {
     if (row.wind_speed > config.WIND_HIGH.minExclusive) {
@@ -117,19 +143,7 @@ export async function detectWindAlerts(
       }
       return activeWindAlert;
     }
-    const condition =
-      activeWindAlert.code === "WIND_HIGH"
-        ? `Wind above ${config.WIND_HIGH.minExclusive} km/h`
-        : activeWindAlert.code === "WIND_STRONG"
-          ? `Wind from ${config.WIND_STRONG.minInclusive} to ${config.WIND_STRONG.maxInclusive} km/h`
-          : `Wind below ${config.WIND_CALM.maxExclusive} km/h`;
-    activeWindAlert.message =
-      `${condition} for ${formatDuration(activeWindAlert.startTime, activeWindAlert.endTime)}, ` +
-      `peak ${activeWindAlert.peak.value.toFixed(1)} km/h`;
-    const db = await connectToDatabase();
-    await db
-      .collection("alerts")
-      .insertOne(ActiveWindAlertSchema.parse(activeWindAlert));
+    await saveActiveWindAlert(activeWindAlert, config);
     return detectWindAlerts(row, null);
   }
   return activeWindAlert;
