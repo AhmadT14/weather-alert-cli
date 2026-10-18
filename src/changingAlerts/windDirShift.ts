@@ -43,7 +43,9 @@ export async function detectAlert(
   const config = AlertConfigSchema.parse(JSON.parse(configText));
   const earlierRows = windowRows
     .slice(0, -1)
-    .filter((row): row is Schema & { wind_dir: number } => row.wind_dir !== null);
+    .filter(
+      (row): row is Schema & { wind_dir: number } => row.wind_dir !== null
+    );
 
   if (earlierRows.length === 0) return null;
 
@@ -76,4 +78,3 @@ export async function detectAlert(
     message: `Wind direction changed ${largestShift.shift.toFixed(1)} degrees`
   });
 }
-

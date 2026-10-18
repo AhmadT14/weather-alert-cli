@@ -242,5 +242,3 @@ export async function detectCommand(from: string, to: string) {
     await closeDatabaseConnection();
   }
 }
-
-
