@@ -17,45 +17,53 @@ function parseRecordTime(rawTime: string): Date {
   return new Date(rawTime);
 }
 
+const numericFieldRules = {
+  air_pres: { min: 850, max: 1090 },
+  air_temp: { min: -90, max: 60 },
+  water_temp: { min: -5, max: 40 },
+  wind_dir: { min: 0, max: 360 },
+  wind_speed: { min: 0, max: 400, multiplier: 3.6 }
+} as const;
+
+type NumericField = keyof typeof numericFieldRules;
+type NumericIssue = "empty" | "non-numeric" | "out-of-range";
+
+function parseNumericField(
+  rawValue: unknown,
+  field: NumericField
+): { value: number | null; issue: NumericIssue | null } {
+  if (
+    rawValue === null ||
+    rawValue === undefined ||
+    String(rawValue).trim() === ""
+  ) {
+    return { value: null, issue: "empty" };
+  }
+
+  const number = Number(rawValue);
+  if (!Number.isFinite(number)) {
+    return { value: null, issue: "non-numeric" };
+  }
+
+  const rule = numericFieldRules[field];
+  const value = "multiplier" in rule ? number * rule.multiplier : number;
+  if (value < rule.min || value > rule.max) {
+    return { value: null, issue: "out-of-range" };
+  }
+
+  return { value, issue: null };
+}
+
 const CSVSchema = z.object({
   record_time: z.preprocess(
     (value) => (typeof value === "string" ? parseRecordTime(value) : value),
     z.coerce.date()
   ),
-  air_pres: z.coerce
-    .number()
-    .min(850, { message: "INVALID" })
-    .max(1090, { message: "INVALID" })
-    .nullable(),
-  air_temp: z.coerce
-    .number()
-    .min(-90, { message: "INVALID" })
-    .max(60, { message: "INVALID" })
-    .nullable(),
-  water_temp: z.coerce
-    .number()
-    .min(-5, { message: "INVALID" })
-    .max(40, { message: "INVALID" })
-    .nullable(),
-  wind_dir: z.coerce
-    .number()
-    .min(0, { message: "INVALID" })
-    .max(360, { message: "INVALID" })
-    .nullable(),
-  wind_speed: z.preprocess(
-    (value) => {
-      if (value === null || value === "") return value;
-      const speedInMetersPerSecond = Number(value);
-      return Number.isFinite(speedInMetersPerSecond)
-        ? speedInMetersPerSecond * 3.6
-        : value;
-    },
-    z.coerce
-      .number()
-      .min(0, { message: "INVALID" })
-      .max(400, { message: "INVALID" })
-      .nullable()
-  )
+  air_pres: z.number().nullable(),
+  air_temp: z.number().nullable(),
+  water_temp: z.number().nullable(),
+  wind_dir: z.number().nullable(),
+  wind_speed: z.number().nullable()
 });
 
 export type Schema = z.infer<typeof CSVSchema>;
@@ -70,12 +78,29 @@ async function runImport(filePath: string) {
   let rowsRead = 0;
   let inserted = 0;
   let duplicatesSkipped = 0;
-  const invalidCounts: Record<string, number> = {
-    air_pres: 0,
-    air_temp: 0,
-    water_temp: 0,
-    wind_dir: 0,
-    wind_speed: 0
+  let skippedBadTime = 0;
+  const issueCounts: Record<NumericIssue, Record<NumericField, number>> = {
+    empty: {
+      air_pres: 0,
+      air_temp: 0,
+      water_temp: 0,
+      wind_dir: 0,
+      wind_speed: 0
+    },
+    "non-numeric": {
+      air_pres: 0,
+      air_temp: 0,
+      water_temp: 0,
+      wind_dir: 0,
+      wind_speed: 0
+    },
+    "out-of-range": {
+      air_pres: 0,
+      air_temp: 0,
+      water_temp: 0,
+      wind_dir: 0,
+      wind_speed: 0
+    }
   };
   let firstTimestamp: string | null = null;
   let lastTimestamp: string | null = null;
@@ -135,52 +160,45 @@ async function runImport(filePath: string) {
     for await (const row of fileStream.pipe(csvParser)) {
       rowsRead++;
       const rawTime = row.record_time;
-      if (!rawTime) continue;
+      if (typeof rawTime !== "string" || rawTime.trim() === "") {
+        skippedBadTime++;
+        continue;
+      }
+
+      const parsedTime = CSVSchema.shape.record_time.safeParse(rawTime);
+      if (!parsedTime.success) {
+        skippedBadTime++;
+        continue;
+      }
 
       if (!firstTimestamp) firstTimestamp = rawTime;
       lastTimestamp = rawTime;
 
-      const parsed = CSVSchema.safeParse(row);
+      const numericValues = {
+        air_pres: parseNumericField(row.air_pres, "air_pres"),
+        air_temp: parseNumericField(row.air_temp, "air_temp"),
+        water_temp: parseNumericField(row.water_temp, "water_temp"),
+        wind_dir: parseNumericField(row.wind_dir, "wind_dir"),
+        wind_speed: parseNumericField(row.wind_speed, "wind_speed")
+      };
+
+      for (const [field, result] of Object.entries(numericValues) as [
+        NumericField,
+        (typeof numericValues)[NumericField]
+      ][]) {
+        if (result.issue) issueCounts[result.issue][field]++;
+      }
+
+      const parsed = CSVSchema.safeParse({
+        record_time: parsedTime.data,
+        air_pres: numericValues.air_pres.value,
+        air_temp: numericValues.air_temp.value,
+        water_temp: numericValues.water_temp.value,
+        wind_dir: numericValues.wind_dir.value,
+        wind_speed: numericValues.wind_speed.value
+      });
       if (parsed.success) {
         batchBuffer.push(parsed.data);
-      } else {
-        const issues = parsed.error.issues;
-        const isOnlyRangeIssue = issues.every(
-          (issue) => issue.message === "INVALID"
-        );
-
-        if (isOnlyRangeIssue) {
-          issues.forEach((issue) => {
-            const columnName = issue.path[0];
-            if (typeof columnName === "string" && columnName in invalidCounts) {
-              invalidCounts[columnName]++;
-            }
-          });
-
-          const repairedRow: Schema = {
-            record_time: parseRecordTime(rawTime),
-            air_pres: issues.some((issue) => issue.path.includes("air_pres"))
-              ? null
-              : Number(row.air_pres),
-            air_temp: issues.some((issue) => issue.path.includes("air_temp"))
-              ? null
-              : Number(row.air_temp),
-            water_temp: issues.some((issue) =>
-              issue.path.includes("water_temp")
-            )
-              ? null
-              : Number(row.water_temp),
-            wind_dir: issues.some((issue) => issue.path.includes("wind_dir"))
-              ? null
-              : Number(row.wind_dir),
-            wind_speed: issues.some((issue) =>
-              issue.path.includes("wind_speed")
-            )
-              ? null
-              : Number(row.wind_speed) * 3.6
-          };
-          batchBuffer.push(repairedRow);
-        }
       }
 
       if (batchBuffer.length >= BATCH_SIZE) await flushBatch();
@@ -189,10 +207,11 @@ async function runImport(filePath: string) {
     await flushBatch();
 
     const duration = ((performance.now() - startTime) / 1000).toFixed(1);
-    const invalidSummary = Object.entries(invalidCounts)
-      .filter(([, count]) => count > 0)
-      .map(([column, count]) => `${column}: ${count}`)
-      .join(", ");
+    const formatIssueCounts = (counts: Record<NumericField, number>) =>
+      Object.entries(counts)
+        .filter(([, count]) => count > 0)
+        .map(([field, count]) => `${field}: ${count}`)
+        .join(", ") || "None";
 
     console.log(`\nImport finished in ${duration} s`);
     console.log(`  Rows read ............ ${rowsRead.toLocaleString()}`);
@@ -200,7 +219,16 @@ async function runImport(filePath: string) {
     console.log(
       `  Duplicates skipped ... ${duplicatesSkipped.toLocaleString()}`
     );
-    console.log(`  Invalid values ....... ${invalidSummary || "None"}`);
+    console.log(`  Skipped (bad time) .. ${skippedBadTime.toLocaleString()}`);
+    console.log(
+      `  Empty values ......... ${formatIssueCounts(issueCounts.empty)}`
+    );
+    console.log(
+      `  Non-numeric values ... ${formatIssueCounts(issueCounts["non-numeric"])}`
+    );
+    console.log(
+      `  Out-of-range values .. ${formatIssueCounts(issueCounts["out-of-range"])}`
+    );
     console.log(
       `  Time range ........... ${firstTimestamp} -> ${lastTimestamp} (UTC)\n`
     );
