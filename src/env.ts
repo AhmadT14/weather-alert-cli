@@ -4,10 +4,13 @@ import { z } from "zod";
 dotenv.config();
 
 export const envSchema = z.object({
-  MONGO_URI: z
-    .string()
-    .url({ message: "MONGO_URI must be a valid MongoDB connection string" })
-    .min(1, "MONGO_URI is required")
+  MONGODB_URI: z.preprocess(
+    (value) => value ?? "",
+    z
+      .string()
+      .min(1, "MONGODB_URI is required")
+      .pipe(z.string().startsWith("mongodb"))
+  )
 });
 
 const parseResult = envSchema.safeParse(process.env);
