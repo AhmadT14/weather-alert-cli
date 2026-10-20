@@ -9,7 +9,7 @@ export async function loadAlertsConfig<T>(schema: z.ZodType<T>): Promise<T> {
   if (cachedConfig) return cachedConfig as T;
 
   configText ??= await readFile(
-    new URL("./alerts.json", import.meta.url),
+    new URL("../../config/alerts.json", import.meta.url),
     "utf8"
   );
   const config = schema.parse(JSON.parse(configText));

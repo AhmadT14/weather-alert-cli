@@ -1,6 +1,7 @@
 import { MongoClient, Db } from "mongodb";
 import "dotenv/config";
 import { env } from "./env.js";
+import { Collections } from "./collections.js";
 
 const DB_NAME = "weather_db";
 
@@ -14,9 +15,10 @@ export async function connectToDatabase(): Promise<Db> {
   await client.connect();
   db = client.db(DB_NAME);
 
-  await db.collection("data").createIndex({ record_time: 1 }, { unique: true });
+  await db
+    .collection(Collections.readings)
+    .createIndex({ record_time: 1 }, { unique: true });
 
-  console.log("Successfully connected to MongoDB.");
   return db;
 }
 
@@ -25,6 +27,5 @@ export async function closeDatabaseConnection(): Promise<void> {
     await client.close();
     client = null;
     db = null;
-    console.log("MongoDB connection closed.");
   }
 }

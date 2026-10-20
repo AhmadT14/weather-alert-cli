@@ -1,0 +1,57 @@
+{
+  "WIND_HIGH": { "windAbove": 80, "severity": "warning" },
+  "WIND_STRONG": {
+    "windAtLeast": 40,
+    "windAtMost": 80,
+    "severity": "advisory"
+  },
+  "WIND_CALM": { "windBelow": 2, "severity": "info" },
+  "TEMP_EXTREME_COLD": { "temperatureBelow": -10, "severity": "warning" },
+  "TEMP_EXTREME_HEAT": { "temperatureAbove": 40, "severity": "warning" },
+  "WATER_COLD": { "waterTemperatureBelow": 5, "severity": "advisory" },
+  "WATER_HOT": { "waterTemperatureAbove": 30, "severity": "advisory" },
+  "PRESSURE_LOW": { "pressureBelow": 980, "severity": "advisory" },
+  "PRESSURE_HIGH": { "pressureAbove": 1030, "severity": "info" },
+
+  "TEMP_RAPID_DROP": {
+    "temperatureDropAbove": 10,
+    "severity": "advisory",
+    "duration": 1
+  },
+  "PRESSURE_RAPID_DROP": {
+    "pressureDropAbove": 6,
+    "severity": "warning",
+    "duration": 3
+  },
+  "WIND_DIR_SHIFT": {
+    "directionShiftAbove": 90,
+    "severity": "info",
+    "duration": 1
+  },
+
+  "WIND_CHILL": {
+    "airTemperatureAtMost": 10,
+    "windSpeedAbove": 4.8,
+    "windChillBelow": -10,
+    "severity": "advisory"
+  },
+
+  "HURRICANE_CONDITIONS": {
+    "pressureBelow": 970,
+    "windAbove": 120,
+    "severity": "warning"
+  },
+  "STORM_WARNING": {
+    "windAbove": 60,
+    "severity": "warning",
+    "pressureDropAbove": 3.5,
+    "duration": 3
+  },
+  "STORM_APPROACHING": {
+    "windAtMost": 60,
+    "pressureDropAbove": 3.5,
+    "windIncreaseAbove": 20,
+    "duration": 3,
+    "severity": "advisory"
+  }
+}
