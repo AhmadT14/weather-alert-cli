@@ -7,3 +7,8 @@ services:
       MONGODB_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
     ports:
       - "${MONGO_PORT}:27017"
+    volumes:
+      - mongo-data:/data/db
+
+volumes:
+  mongo-data:
