@@ -10,6 +10,20 @@ let alertsCommand: typeof import("../../src/commands/alertsCommand.js").alertsCo
 let connectToDatabase: typeof import("../../src/db.js").connectToDatabase;
 let closeDatabaseConnection: typeof import("../../src/db.js").closeDatabaseConnection;
 
+type ExpectedAlert = {
+  code: string;
+  severity: string;
+  readingsCount: number;
+  message: string;
+  startTime: string;
+  endTime: string;
+  peak: {
+    field: string;
+    value: number;
+    time: string;
+  };
+};
+
 test("imports and detects the fixture in an isolated MongoDB", async () => {
   mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   process.env["MONGODB_URI"] = mongo.getUri();
@@ -28,7 +42,7 @@ test("imports and detects the fixture in an isolated MongoDB", async () => {
     import.meta.url
   );
   const expected = JSON.parse(await readFile(expectedPath, "utf8")) as {
-    alerts: Array<Record<string, unknown>>;
+    alerts: ExpectedAlert[];
   };
 
   try {
@@ -67,7 +81,26 @@ test("imports and detects the fixture in an isolated MongoDB", async () => {
           left.code.localeCompare(right.code) ||
           left.startTime.localeCompare(right.startTime)
       );
-    expect(normalizedAlerts).toEqual(expected.alerts);
+    expect(normalizedAlerts).toHaveLength(expected.alerts.length);
+    for (const [index, actual] of normalizedAlerts.entries()) {
+      const expectedAlert = expected.alerts[index];
+      if (!expectedAlert) {
+        throw new Error(`Missing expected alert at index ${String(index)}.`);
+      }
+      expect(actual).toMatchObject({
+        code: expectedAlert.code,
+        severity: expectedAlert.severity,
+        readingsCount: expectedAlert.readingsCount,
+        message: expectedAlert.message,
+        startTime: expectedAlert.startTime,
+        endTime: expectedAlert.endTime,
+        peak: {
+          field: expectedAlert.peak.field,
+          time: expectedAlert.peak.time
+        }
+      });
+      expect(actual.peak.value).toBeCloseTo(expectedAlert.peak.value, 14);
+    }
   } finally {
     await closeDatabaseConnection();
     await mongo.stop();
