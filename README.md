@@ -13,13 +13,19 @@ Install dependencies and create a local environment file:
 npm ci
 ```
 
-Set `MONGODB_URI` in `.env` to the MongoDB connection string. The application uses the `weather_db` database.
+For local MongoDB, start the included container. Its named volume keeps database files between restarts:
+
+```powershell
+docker compose up -d
+```
+
+The example environment connects to this local database. For a hosted database, change `MONGODB_URI` in `.env`. The application uses the `weather_db` database.
 
 Build the CLI:
 
 ```powershell
 npm run build
-node dist/commander.js --help
+node dist/cli.js --help
 ```
 
 The `dev` script runs the TypeScript CLI directly:
@@ -58,7 +64,7 @@ The current CLI implements `import`, `detect`, and `alerts`.
 - The importer treats source wind speed as m/s and converts it to km/h (`m/s × 3.6`). Alert thresholds use km/h.
 - The importer streams the CSV, validates readings with Zod, and writes batches of 1,000.
 - A unique index on `data.record_time` prevents duplicate readings and supports time-range queries.
-- Alert thresholds are in `src/config/alerts.json`.
+- Alert thresholds are in `config/alerts.json`.
 
 ## Development checks
 
