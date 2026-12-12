@@ -17,7 +17,7 @@ export async function connectToDatabase(): Promise<Db> {
 
   await db
     .collection(Collections.readings)
-    .createIndex({ record_time: 1 }, { unique: true });
+    .createIndex({ record_time: 1 }, { unique: true }, undefined);
 
   return db;
 }
